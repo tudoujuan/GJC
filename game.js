@@ -811,11 +811,23 @@ function createPassenger(position) {
         roughness: 0.8
     });
     
-    const bodyGeometry = new THREE.CapsuleGeometry(0.25, 0.8, 4, 8);
+    const bodyGeometry = new THREE.CylinderGeometry(0.25, 0.25, 0.8, 12);
     const body = new THREE.Mesh(bodyGeometry, bodyMaterial);
     body.position.y = 1.0;
     body.castShadow = true;
     passengerGroup.add(body);
+    
+    const upperSphereGeometry = new THREE.SphereGeometry(0.25, 12, 12);
+    const upperSphere = new THREE.Mesh(upperSphereGeometry, bodyMaterial);
+    upperSphere.position.y = 1.4;
+    upperSphere.castShadow = true;
+    passengerGroup.add(upperSphere);
+    
+    const lowerSphereGeometry = new THREE.SphereGeometry(0.25, 12, 12);
+    const lowerSphere = new THREE.Mesh(lowerSphereGeometry, bodyMaterial);
+    lowerSphere.position.y = 0.6;
+    lowerSphere.castShadow = true;
+    passengerGroup.add(lowerSphere);
     
     const headGeometry = new THREE.SphereGeometry(0.2, 16, 16);
     const head = new THREE.Mesh(headGeometry, skinMaterial);
