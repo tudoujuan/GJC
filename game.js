@@ -456,7 +456,7 @@ function createStations() {
     const stationPositions = [];
     
     for (let i = 0; i < levelConfig.stations; i++) {
-        const z = -180 + i * 90;
+        const z = 180 - i * 90;
         stationPositions.push({ 
             x: -8, 
             z: z, 
@@ -479,7 +479,7 @@ function createStations() {
         });
         
         if (index < stationPositions.length - 1 && stations.length > 0) {
-            const nextZ = pos.z + 90;
+            const nextZ = pos.z - 90;
             createRoadArrow(pos.x + 8, nextZ);
         }
     });
@@ -1039,12 +1039,14 @@ function updateVehiclePhysics(deltaTime) {
     }
     
     const speedFactor = Math.abs(gameData.speed) / physics.maxSpeed;
+    const direction = gameData.speed > 0 ? 1 : -1;
+    
     if (Math.abs(gameData.speed) > 0.5) {
         if (keys['KeyA'] || keys['ArrowLeft']) {
-            steering = -physics.turnSpeed * (1 - speedFactor * 0.7);
+            steering = physics.turnSpeed * (1 - speedFactor * 0.7) * direction;
         }
         if (keys['KeyD'] || keys['ArrowRight']) {
-            steering = physics.turnSpeed * (1 - speedFactor * 0.7);
+            steering = -physics.turnSpeed * (1 - speedFactor * 0.7) * direction;
         }
     }
     
@@ -1064,13 +1066,13 @@ function updateVehiclePhysics(deltaTime) {
     
     if (steering !== 0) {
         const steerAmount = steering * deltaTime;
-        bus.rotation.y += steerAmount * (gameData.speed / physics.maxSpeed);
+        bus.rotation.y += steerAmount * (Math.abs(gameData.speed) / physics.maxSpeed);
     }
     
     const forward = new THREE.Vector3(
-        Math.sin(bus.rotation.y),
+        -Math.sin(bus.rotation.y),
         0,
-        Math.cos(bus.rotation.y)
+        -Math.cos(bus.rotation.y)
     );
     
     const movement = forward.multiplyScalar(gameData.speed * deltaTime);
@@ -1204,23 +1206,118 @@ function checkStationProximity() {
 function checkCollisions() {
     if (!bus || currentState !== GameState.PLAYING) return;
     
-    const boundaryX = 18;
+    const busHalfWidth = 2;
+    const busHalfLength = 5;
     
-    if (Math.abs(bus.position.x) > boundaryX) {
-        const damage = Math.abs(Math.abs(bus.position.x) - boundaryX) * 2;
-        applyDamage(damage);
-        
-        bus.position.x = Math.sign(bus.position.x) * boundaryX;
-        gameData.speed *= 0.5;
+    const roadLeft = -10;
+    const roadRight = 10;
+    const roadStart = -200;
+    const roadEnd = 200;
+    
+    const busLeft = bus.position.x - busHalfWidth;
+    const busRight = bus.position.x + busHalfWidth;
+    const busFront = bus.position.z - busHalfLength;
+    const busBack = bus.position.z + busHalfLength;
+    
+    let collided = false;
+    let collisionNormal = new THREE.Vector3();
+    
+    if (busLeft < roadLeft) {
+        const overlap = roadLeft - busLeft;
+        bus.position.x += overlap;
+        collisionNormal.x = 1;
+        collided = true;
     }
     
-    const roadEnd = 220;
-    const roadStart = -220;
+    if (busRight > roadRight) {
+        const overlap = busRight - roadRight;
+        bus.position.x -= overlap;
+        collisionNormal.x = -1;
+        collided = true;
+    }
     
-    if (bus.position.z > roadEnd || bus.position.z < roadStart) {
-        applyDamage(10);
-        gameData.speed *= 0.3;
-        bus.position.z = Math.max(roadStart, Math.min(roadEnd, bus.position.z));
+    if (busFront < roadStart) {
+        const overlap = roadStart - busFront;
+        bus.position.z += overlap;
+        collisionNormal.z = 1;
+        collided = true;
+    }
+    
+    if (busBack > roadEnd) {
+        const overlap = busBack - roadEnd;
+        bus.position.z -= overlap;
+        collisionNormal.z = -1;
+        collided = true;
+    }
+    
+    if (collided) {
+        const speedMag = Math.abs(gameData.speed);
+        const damage = speedMag * 0.5 + 5;
+        applyDamage(damage);
+        
+        const forward = new THREE.Vector3(
+            -Math.sin(bus.rotation.y),
+            0,
+            -Math.cos(bus.rotation.y)
+        );
+        
+        const dotProduct = forward.dot(collisionNormal);
+        
+        if (dotProduct > 0.5) {
+            gameData.speed *= -0.3;
+        } else if (dotProduct < -0.5) {
+            gameData.speed *= 0.3;
+        } else {
+            gameData.speed *= 0.5;
+        }
+    }
+    
+    checkBuildingCollisions();
+}
+
+function checkBuildingCollisions() {
+    if (!bus || currentState !== GameState.PLAYING) return;
+    
+    const busPos = bus.position;
+    const busRadius = 5;
+    
+    for (const building of buildings) {
+        const buildingPos = building.position;
+        const distance = busPos.distanceTo(buildingPos);
+        
+        const buildingScale = building.scale.x;
+        const buildingRadius = 8 * buildingScale;
+        
+        if (distance < busRadius + buildingRadius) {
+            const overlap = (busRadius + buildingRadius) - distance;
+            const direction = new THREE.Vector3();
+            direction.subVectors(busPos, buildingPos).normalize();
+            
+            busPos.add(direction.multiplyScalar(overlap));
+            
+            const damage = Math.abs(gameData.speed) * 0.8 + 10;
+            applyDamage(damage);
+            gameData.speed *= -0.2;
+            
+            break;
+        }
+    }
+    
+    for (const station of stations) {
+        const stationPos = station.position;
+        const distance = busPos.distanceTo(stationPos);
+        
+        if (distance < busRadius + 3) {
+            const overlap = (busRadius + 3) - distance;
+            const direction = new THREE.Vector3();
+            direction.subVectors(busPos, stationPos).normalize();
+            
+            busPos.add(direction.multiplyScalar(overlap));
+            
+            const damage = Math.abs(gameData.speed) * 0.5 + 5;
+            applyDamage(damage);
+            gameData.speed *= 0.4;
+        }
     }
 }
 
@@ -1388,7 +1485,8 @@ function startGame(levelIndex) {
         scene.remove(bus);
     }
     bus = createBus();
-    bus.position.set(0, 0, -180);
+    bus.position.set(0, 0, 180);
+    bus.rotation.y = 0;
     scene.add(bus);
     
     createCityScene();
